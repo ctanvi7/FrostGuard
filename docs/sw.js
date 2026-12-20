@@ -1,4 +1,4 @@
-const CACHE="frostguard-v5";const FILES=["./","./index.html","./style.css","./app.mjs?v=5","./signal.mjs?v=5","./manifest.webmanifest","./icon.svg"];
+const CACHE="frostguard-v6";const FILES=["./","./index.html","./style.css","./app.mjs?v=6","./signal.mjs?v=6","./manifest.webmanifest","./icon.svg"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&k.startsWith("frostguard-")).map(k=>caches.delete(k))))));
 self.addEventListener("fetch",e=>{if(e.request.method!=="GET"||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))});
