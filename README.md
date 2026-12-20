@@ -18,7 +18,7 @@ Open http://localhost:8000 on the development computer. For a real phone use HTT
 ### Live demo
 1. Select a city and refresh the forecast. Weather is retrieved from Open-Meteo, not fabricated. If offline, the app indicates missing/stale data.
 2. On an HTTPS-enabled phone, open the pulse scan; grant camera permission. Rest comfortably, lightly cover the rear camera, and stay still for 30 seconds. Torch support varies. Remove your finger if the device becomes uncomfortable.
-3. The app samples red-channel intensity, resamples the waveform, removes slow trends and computes a spectral estimate with periodicity, motion and quality checks. No qualifying signal means no BPM estimate.
+3. The app samples red, green and blue intensity and selects the highest-quality consistent channel, resamples the waveform, removes slow trends and computes a spectral estimate with periodicity, motion and quality checks. No qualifying signal means no BPM estimate.
 4. Complete at least five separate resting scans to form a preliminary median/MAD baseline. A deviation is not a clinical diagnosis. The baseline works locally and no camera frames leave the device.
 5. Enable optional browser reminders and select whether to adapt timing to weather or set a fixed cadence. Open-page reminders can be delayed; the independent AWS email workflow below does not need the app open.
 6. Share a check-in request via the native share menu or copy it manually. Emergency call links are always visible.

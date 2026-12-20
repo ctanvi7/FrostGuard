@@ -1,6 +1,6 @@
 // Experimental pulse estimation; not a medical device.
 // Timestamped mean red intensity (0–255), with optional motion magnitude in m/s².
-export function estimatePulse(samples) {
+function estimateChannel(samples) {
   const bad = reason => ({ok:false,reason});
   if (!Array.isArray(samples) || samples.length < 240) return bad("Not enough camera frames");
   const s=samples.filter(v=>Number.isFinite(v.t)&&Number.isFinite(v.r)).sort((a,b)=>a.t-b.t);
@@ -44,6 +44,22 @@ export function estimatePulse(samples) {
     if(d/Math.sqrt(a*b)<.35) return bad("Pulse pattern changed during recording");
   }
   return {ok:true,bpm:Math.round(best.bpm),quality:Math.round(100*Math.min(concentration,repeat)),duration:Math.round(duration),motionAvailable:motion.length>0};
+}
+// Camera sensors and illumination vary by phone. Evaluate each optical channel
+// independently, use the highest-quality accepted estimate, and reject disagreement.
+export function estimatePulse(samples) {
+  if (!Array.isArray(samples)) return {ok:false,reason:"No usable camera recording"};
+  // Ignore initial camera auto-exposure / torch settling on a full-length recording.
+  const duration=samples.length?(samples.at(-1).t-samples[0].t)/1000:0;
+  const stable=duration>=27?samples.filter(v=>v.t>=samples[0].t+3000):samples;
+  const channels=["r","g","b"].filter(k=>stable.some(v=>Number.isFinite(v[k])));
+  if(!channels.length)return {ok:false,reason:"No usable colour channel"};
+  const results=channels.map(channel=>({channel,...estimateChannel(stable.map(v=>({...v,r:v[channel]})))}));
+  const valid=results.filter(v=>v.ok).sort((a,b)=>b.quality-a.quality);
+  if(!valid.length) return {ok:false,reason:results.map(v=>v.channel.toUpperCase()+": "+v.reason).join(" · ")};
+  const best=valid[0];
+  if(valid.some(v=>Math.abs(v.bpm-best.bpm)>8))return {ok:false,reason:"Colour channels disagree; repeat the scan with steady, gentle finger contact"};
+  return {...best,channelsAccepted:valid.length};
 }
 export function median(values){const a=values.slice().sort((x,y)=>x-y);return a.length?(a[(a.length-1)>>1]+a[a.length>>1])/2:null}
 export function baseline(history){
