@@ -1,12 +1,12 @@
 // Experimental pulse estimation; not a medical device.
 // Timestamped mean red intensity (0–255), with optional motion magnitude in m/s².
-function estimateChannel(samples) {
+function estimateChannel(samples, windowed=false) {
   const bad = reason => ({ok:false,reason});
-  if (!Array.isArray(samples) || samples.length < 240) return bad("Not enough camera frames");
+  if (!Array.isArray(samples) || samples.length < (windowed?96:240)) return bad("Not enough camera frames");
   const s=samples.filter(v=>Number.isFinite(v.t)&&Number.isFinite(v.r)).sort((a,b)=>a.t-b.t);
-  if(s.length<240) return bad("Incomplete signal");
+  if(s.length<(windowed?96:240)) return bad("Incomplete signal");
   const duration=(s.at(-1).t-s[0].t)/1000;
-  if(duration<20 || s.length/duration<12) return bad("Too little usable recording time");
+  if(duration<(windowed?7.8:20) || s.length/duration<12) return bad("Too little usable recording time");
   const gaps=s.slice(1).map((v,i)=>v.t-s[i].t);
   if(gaps.some(g=>g>500)) return bad("Camera recording was interrupted");
   if(s.filter(v=>v.r>=250||v.r<=10).length/s.length>.2) return bad("Camera signal is too bright or dark");
@@ -32,11 +32,11 @@ function estimateChannel(samples) {
     if(power>best.power)best={bpm,power};
   }
   const total=powers.reduce((a,p)=>a+p.power,0);
-  const concentration=powers.filter(p=>Math.abs(p.bpm-best.bpm)<=4).reduce((a,p)=>a+p.power,0)/total;
+  const concentration=powers.filter(p=>Math.abs(p.bpm-best.bpm)<=(windowed?9:4)).reduce((a,p)=>a+p.power,0)/total;
   const lag=Math.round(rate*60/best.bpm);
   let dot=0,aa=0,bb=0; for(let i=lag;i<n;i++){dot+=x[i]*x[i-lag];aa+=x[i]*x[i];bb+=x[i-lag]**2}
   const repeat=dot/Math.sqrt(aa*bb);
-  if(concentration<.35||repeat<.45) return bad("Waveform is not consistently periodic");
+  if(concentration<(windowed?.5:.35)||repeat<(windowed?.6:.45)) return bad("Waveform is not consistently periodic");
   // Require consistency between the first and second halves via correlation at selected period.
   for(let start of [0,Math.floor(n/2)]){
     let d=0,a=0,b=0;const end=Math.min(n,start+Math.floor(n/2));
@@ -44,6 +44,18 @@ function estimateChannel(samples) {
     if(d/Math.sqrt(a*b)<.35) return bad("Pulse pattern changed during recording");
   }
   return {ok:true,bpm:Math.round(best.bpm),quality:Math.round(100*Math.min(concentration,repeat)),duration:Math.round(duration),motionAvailable:motion.length>0};
+}
+// A local exposure shift can corrupt the whole-spectrum estimate. Recover only
+// when two or more non-overlapping eight-second windows independently agree.
+function stableWindows(samples) {
+  if(samples.length<288 || (samples.at(-1).t-samples[0].t)<24000) return null;
+  if(samples.slice(1).some((v,i)=>v.t-samples[i].t>500))return null;
+  const start=samples[0].t;
+  const windows=Array.from({length:3},(_,i)=>estimateChannel(
+    samples.filter(v=>v.t>=start+i*8000&&v.t<start+(i+1)*8000),true));
+  const good=windows.filter(v=>v.ok);
+  if(good.length<2||Math.max(...good.map(v=>v.bpm))-Math.min(...good.map(v=>v.bpm))>7)return null;
+  return {ok:true,bpm:Math.round(median(good.map(v=>v.bpm))),quality:Math.min(...good.map(v=>v.quality)),duration:good.reduce((a,v)=>a+v.duration,0),motionAvailable:good.some(v=>v.motionAvailable),windowsAccepted:good.length};
 }
 // Camera sensors and illumination vary by phone. Evaluate each optical channel
 // independently, use the highest-quality accepted estimate, and reject disagreement.
@@ -54,7 +66,13 @@ export function estimatePulse(samples) {
   const stable=duration>=27?samples.filter(v=>v.t>=samples[0].t+3000):samples;
   const channels=["r","g","b"].filter(k=>stable.some(v=>Number.isFinite(v[k])));
   if(!channels.length)return {ok:false,reason:"No usable colour channel"};
-  const results=channels.map(channel=>({channel,...estimateChannel(stable.map(v=>({...v,r:v[channel]})))}));
+  const results=channels.map(channel=>{
+    const optical=stable.map(v=>({...v,r:v[channel]}));
+    const full=estimateChannel(optical);
+    if(full.ok)return {channel,...full};
+    const segmented=stableWindows(optical);
+    return {channel,...(segmented||full)};
+  });
   const valid=results.filter(v=>v.ok).sort((a,b)=>b.quality-a.quality);
   if(!valid.length) return {ok:false,reason:results.map(v=>v.channel.toUpperCase()+": "+v.reason).join(" · ")};
   const best=valid[0];
