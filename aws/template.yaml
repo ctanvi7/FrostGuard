@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FrostGuard optional regional winter awareness email reminders
+Parameters:
+  City:
+    Type: String
+    Default: srinagar
+    AllowedValues: [srinagar, gulmarg, pahalgam, bengaluru, shimla, delhi]
+  SubscriberEmail:
+    Type: String
+    Description: Your own opt-in email address; SNS confirmation is required
+Resources:
+  ReminderTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref SubscriberEmail
+  ScheduleState:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: city
+          AttributeType: S
+      KeySchema:
+        - AttributeName: city
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+  ReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: handler.handler
+      Runtime: python3.12
+      Timeout: 30
+      Environment:
+        Variables:
+          CITY: !Ref City
+          STATE_TABLE: !Ref ScheduleState
+          TOPIC_ARN: !Ref ReminderTopic
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ScheduleState
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ReminderTopic.TopicName
+      Events:
+        HourlyWeather:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+            Enabled: true
+Outputs:
+  TopicArn:
+    Value: !Ref ReminderTopic
+  FunctionName:
+    Value: !Ref ReminderFunction
