@@ -1,4 +1,5 @@
-import {estimatePulse,baseline,comparePulse,weatherOutlook} from "./signal.mjs?v=6";
+import {authorizeSharing} from "./consent.mjs?v=7";
+import {estimatePulse,baseline,comparePulse,weatherOutlook} from "./signal.mjs?v=7";
 const $=id=>document.getElementById(id);
 const cities={srinagar:[34.0837,74.7973],gulmarg:[34.0484,74.3805],pahalgam:[34.0161,75.315],bengaluru:[12.9716,77.5946],shimla:[31.1048,77.1734],delhi:[28.6139,77.209]};
 const KEY="frostguard-v1";let state={history:[],city:"srinagar",frequency:"auto",due:null,weather:null};
@@ -46,9 +47,22 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden&&manualTime
 $("start").onclick=()=>{if(manualTimer!==null){cancelManual();$("manualStatus").textContent="Manual count cancelled for camera scan."}start()};$("stop").onclick=()=>{cleanup();$("scanStatus").textContent="Scan cancelled.";$("scanUnit").textContent="BPM · no reading";$("progress").value=0};
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&active){cleanup();$("scanStatus").textContent="Scan stopped because the app went into the background."}});
 window.addEventListener("pagehide",cleanup);
-$("share").onclick=async()=>{const text="Could you check in on me when convenient? I would appreciate some help during the cold weather.";try{if(navigator.share){await navigator.share({title:"FrostGuard check-in",text});$("shareStatus").textContent="Shared using your chosen app."}else if(navigator.clipboard){await navigator.clipboard.writeText(text);$("shareStatus").textContent="Message copied. Paste it into your preferred messaging app."}else $("shareStatus").textContent=text}catch{$("shareStatus").textContent="Sharing cancelled or unavailable."}};
+let cedar=null;
+async function loadCedar(){
+ try{
+  let mod;
+  try{mod=await import("./vendor/cedar_wasm.js")}catch{mod=await import("https://cdn.jsdelivr.net/npm/@cedar-policy/cedar-wasm@4.14.0/web/cedar_wasm.js")}
+  await mod.default();cedar=mod;
+  $("cedarEngine").textContent="AWS Cedar "+mod.getCedarVersion()+" · running locally";
+ }catch{$("cedarEngine").textContent="Cedar unavailable · sharing disabled until engine loads";}
+}
+const context=()=>({consent:$("shareConsent").checked,includePulse:$("includePulse").checked,pulseConsent:$("pulseConsent").checked,hasPulse:state.history.length>0});
+function consentDecision(){const result=authorizeSharing(cedar,context());$("shareStatus").textContent=result.reason;return result.allowed}
+$("checkPolicy").onclick=consentDecision;
+$("share").onclick=async()=>{if(!consentDecision())return;let text="Could you check in on me when convenient? I would appreciate some help during the cold weather.";if($("includePulse").checked){const last=state.history.at(-1);text+=" My last saved "+(last.source==="manual"?"self-counted":"experimental camera-estimated")+" pulse was "+last.bpm+" BPM, recorded "+new Date(last.time).toLocaleString()+". Not a diagnosis."}try{if(navigator.share){await navigator.share({title:"FrostGuard check-in",text});$("shareStatus").textContent="Share sheet completed."}else if(navigator.clipboard){await navigator.clipboard.writeText(text);$("shareStatus").textContent="Message copied; choose a trusted recipient manually."}else $("shareStatus").textContent=text}catch{$("shareStatus").textContent="Sharing cancelled or unavailable."}};
+loadCedar();
 $("downloadSignal").onclick=()=>{if(!diagnostic)return;const blob=new Blob([JSON.stringify(diagnostic,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="frostguard-scan-diagnostics.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $("export").onclick=()=>{const blob=new Blob([JSON.stringify(state.history,null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="frostguard-pulse-history.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 $("clear").onclick=()=>{if(confirm("Delete all locally stored pulse readings?")){state.history=[];persist();renderHistory();$("scanValue").textContent="—";$("scanUnit").textContent="BPM · no reading"}};
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=6").catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=7").catch(()=>{});
 renderHistory();renderWeather();schedule();checkDue();fetchWeather();setInterval(checkDue,30000);setInterval(fetchWeather,30*60000);

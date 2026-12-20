@@ -24,6 +24,23 @@ Open http://localhost:8000 on the development computer. For a real phone use HTT
 6. Enable optional browser reminders and select whether to adapt timing to weather or set a fixed cadence. Open-page reminders can be delayed; the independent AWS email workflow below does not need the app open.
 7. Share a check-in request via the native share menu or copy it manually. Emergency call links are always visible.
 
+## AWS open-source integration — Cedar (working locally, no AWS account)
+
+The actual Cedar 4.14.0 policy engine (WebAssembly, Apache-2.0) authorizes the caregiver sharing action. A general consent checkbox enables a basic check-in request; including a saved pulse also requires a distinct consent checkbox and an actual saved reading. Missing consent or an unavailable engine fails closed. No personal measurements are sent to Cedar; only boolean consent and availability flags are evaluated on-device. This is a prototype client-side consent control, not a server-enforced multi-user authorization system.
+
+On the public site, the pinned browser dependency loads from jsDelivr. For a fully local demo:
+
+```sh
+npm ci
+node scripts/vendor-cedar.mjs
+npm test
+python -m http.server 8000 --directory docs
+```
+
+Open localhost:8000, scroll to **Reach someone you trust**, click **Check consent policy** with unchecked and checked consent, then use the share button if desired. The visible badge reports the actual engine version. The source policy and local evaluation tests are in `docs/consent.mjs` and `tests/cedar.test.mjs`. To demonstrate without disclosing pulse information, leave the include-pulse checkbox off. The cloud reminder stack remains an optional deployment path; it is not claimed to have been deployed.
+
+Cedar project: https://github.com/cedar-policy/cedar (Apache-2.0); package: https://www.npmjs.com/package/@cedar-policy/cedar-wasm
+
 ## AWS workflow — deployment required
 
 The SAM infrastructure provisions a Lambda, EventBridge hourly rule, DynamoDB schedule state and SNS opt-in email topic. It does not upload pulse or personal health records. It retrieves real forecast data, determines an illustrative environmental check-in interval (2/4/8 hours), and sends a source-linked precaution email only when due. This is a regional subscription to your own email, not a production multi-user notification system. The web frontend operates independently. No credentials are embedded.
